@@ -1,0 +1,5 @@
+backend/out/
+backend/.admin-tokens
+shared-portfolio-state.json
+shared-contact-messages.json
+*.class
