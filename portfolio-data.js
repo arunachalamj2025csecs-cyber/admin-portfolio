@@ -449,9 +449,25 @@
     };
   }
 
+  // Live (Vercel) mode: read the published JSON from the portfolio repo and
+  // save by calling the Vercel function that commits it (api/publish.js).
+  // Local mode: use the MySQL-backed Java server on :8081 as before.
+  const IS_LOCAL_HOST = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
+  const PUBLISHED_DATA_URL =
+    'https://raw.githubusercontent.com/arunachalamj2025csecs-cyber/portfolio/main/data/portfolio.json';
+  const PUBLISH_URL = '/api/publish';
+  const ID_TOKEN_KEY = 'aj_portfolio_google_id_token_v1';
+
   async function fetchData() {
     try {
-      const remote = await apiFetch('/portfolio', { method: 'GET' });
+      let remote;
+      if (IS_LOCAL_HOST) {
+        remote = await apiFetch('/portfolio', { method: 'GET' });
+      } else {
+        const res = await fetch(`${PUBLISHED_DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        remote = await res.json();
+      }
       const merged = mergeWithDefaults(remote);
       saveData(merged);
       return merged;
@@ -462,6 +478,23 @@
 
   async function saveDataRemote(data) {
     saveData(data);
+    if (!IS_LOCAL_HOST) {
+      const idToken = sessionStorage.getItem(ID_TOKEN_KEY) || '';
+      try {
+        const res = await fetch(PUBLISH_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data, idToken }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, status: res.status, error: json.error || `HTTP ${res.status}` };
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, status: 0, error: err.message };
+      }
+    }
     try {
       await apiFetch('/portfolio', { method: 'PUT', body: JSON.stringify(data) });
       return { ok: true };
@@ -504,6 +537,7 @@
   }
 
   async function googleLoginRemote(payload) {
+    if (payload.idToken) sessionStorage.setItem(ID_TOKEN_KEY, payload.idToken);
     try {
       const res = await apiFetch('/auth/google', {
         method: 'POST',
